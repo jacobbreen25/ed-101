@@ -24,7 +24,7 @@ def get_available_robots():
     avail_robots.append({"id": f"robot_{i}", "name": f"Robot {i}", "ip": f"192.168.1.{10 + i}", "status": "busy"})
     return avail_robots
     #raise NotImplementedError("get_available_robots() is not implemented yet")
-def send_to_robot(robot_id, command):
+def send_to_robot(robot_id, robot_ip,command):
     """
     Sends a command to the specified robot.
 

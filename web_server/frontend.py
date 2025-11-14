@@ -331,8 +331,17 @@ def send_command(n_clicks, program_name, program_code, pathname):
         return "No robot selected"
 
     robot_id = pathname.split("/", 2)[2]
-
     # build a simple command payload
+    # find robot ip from discovery list so we send the command to the correct address
+    robot_ip = None
+    try:
+        robots = backend.get_available_robots()
+        robot = next((r for r in robots if r.get("id") == robot_id), None)
+        if robot:
+            robot_ip = robot.get("ip")
+    except Exception:
+        robot = None
+
     command = {
         "action": "run_program",
         "name": program_name or "",
@@ -340,7 +349,7 @@ def send_command(n_clicks, program_name, program_code, pathname):
     }
 
     try:
-        resp = backend.send_to_robot(robot_id, command)
+        resp = backend.send_to_robot(robot_id, robot_ip, command)
     except Exception as e:
         return html.Div(f"Error sending command: {e}", style={"color": "red"})
 
@@ -348,6 +357,9 @@ def send_command(n_clicks, program_name, program_code, pathname):
     status = resp.get("status") if isinstance(resp, dict) else None
     message = resp.get("message") if isinstance(resp, dict) else str(resp)
     color = "#070" if status == "success" else "#b00"
+    # include the IP in the confirmation message when available
+    if robot_ip:
+        message = f"{message} (ip={robot_ip})"
     return html.Div(message, style={"color": color})
 
 
