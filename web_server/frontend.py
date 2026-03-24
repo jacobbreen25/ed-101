@@ -365,4 +365,4 @@ def send_command(n_clicks, program_name, program_code, pathname):
 
 # -- Run
 if __name__ == "__main__":
-    app.run_server(debug=True, port=8050)
+    app.run(debug=True, port=8050)
