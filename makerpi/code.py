@@ -19,95 +19,10 @@ from person_sensor import PersonSensor, MODE_STANDBY
 import adafruit_nunchuk
 from adafruit_debouncer import Debouncer
 
+from adafruit_esp32spi import adafruit_esp32spi
+import adafruit_requests as requests
 
-# SET GLOBAL VARIABLES
-
-# LDR sensors
-PIN_LDR_LEFT = board.A1
-PIN_LDR_RIGHT = board.A0
-
-PIN_OFFSET = board.A2
-
-# Bumper switch
-PIN_BUMPER_SW = board.GP15
-
-# Ping
-PIN_TRIGGER = board.GP16
-PIN_ECHO = board.GP17
-
-# Motor control
-PWM_AIN1 = board.GP8
-PWM_AIN2 = board.GP9
-
-PWM_BIN1 = board.GP11
-PWM_BIN2 = board.GP10
-
-# Define pin connected to piezo buzzer
-PIN_PIEZO = board.GP22
-
-# Motor speeds
-DEFAULT_SPEED = 0.4
-TURN_SPEED = 0.15
-
-FACE_SPEED = 0.5
-FACE_TURN_SPEED = 0.3
-
-STEER_SPEED = 0.5
-STEER_TURN_SPEED = 0.2
-
-# Nunchuck
-_nc = None
-_nc_buttons = None
-
-CENTER_ZONE = 20
-_face_threshold = 500
-
-STEER_FWD = 0
-STEER_LEFT = 1
-STEER_RIGHT = 2
-STEER_STOP = 3
-STEER_NONE = 4
-
-# Light
-_min_light_threshold = 30
-_steer_light_diff = 10
-_steer_dir = STEER_NONE
-
-_last_command = ""
-_command_lookup = {(0.0, 0.0): 'HL',
-                   (0.0, 1.0): 'FW',
-                   (-1.0, 1.0): 'FL',
-                   (1.0, 1.0): 'FR',
-                   (0.0, -1.0): 'RV',
-                   (-1.0, -1.0): 'RL',
-                   (1.0, -1.0): 'RR',
-                   (-1.0, 0.0): 'SL',
-                   (1.0, 0.0): 'SR'}
-
-BOT_MODE_IDLE = 0
-BOT_MODE_REMOTE = 1
-BOT_MODE_WANDER = 2
-BOT_MODE_LIGHT = 3
-BOT_MODE_TRACK_FACE = 4
-BOT_MODE_RECORD = 5
-BOT_MODE_PLAYBACK = 6
-BOT_MODE_END = 7
-
-_mode_icons = ['?', 'C', 'W', 'L', 'F', 'R', 'P']
-
-COLOR_OFF = (0, 0, 0)
-COLOR_ACTIVE = (0, 32, 0)
-COLOR_ERROR = (32, 0, 0)
-
-_mode = BOT_MODE_IDLE
-_active = False
-_timestamp = time.monotonic()
-_program = []
-
-_TICKS_PERIOD = const(1 << 29)
-_TICKS_MAX = const(_TICKS_PERIOD-1)
-_TICKS_HALFPERIOD = const(_TICKS_PERIOD // 2)
-
+import constants
 
 def ticks_diff(ticks):
     """
@@ -823,6 +738,8 @@ def init_mode():
 
     elif _mode == BOT_MODE_LIGHT:
         set_light_threshold()
+    elif _mode == BOT_MODE_WIFI:
+        break
 
 
 def close_mode():
@@ -889,10 +806,10 @@ btn2 = Debouncer(pin_btn2)
 pixels = neopixel.NeoPixel(board.GP18, 2)
 pixels.fill(0)
 
-# Calibrate dongle detection
-calibrate_detect = DigitalInOut(board.GP7)
-calibrate_detect.direction = Direction.INPUT
-calibrate_detect.pull = Pull.UP
+# # Calibrate dongle detection
+# calibrate_detect = DigitalInOut(board.GP7)
+# calibrate_detect.direction = Direction.INPUT
+# calibrate_detect.pull = Pull.UP
 
 # Setup left DC motor
 pwm_ain1 = pwmio.PWMOut(PWM_AIN1, frequency=50)
@@ -913,13 +830,13 @@ bump_sw.pull = Pull.UP
 ping = adafruit_hcsr04.HCSR04(trigger_pin=board.GP4, echo_pin=board.GP5)
 
 # Setup I2C bus for person sensor and Nunchuck
-i2c0 = busio.I2C(board.GP1, board.GP0, frequency=100000)
+i2c0 = busio.I2C(PIN_NUM_CAM_1, PIN_NUM_CAM_2, frequency=100000)
 person_sensor = PersonSensor(i2c0, False)
 person_sensor.set_mode(MODE_STANDBY)
 person_sensor.erase_ids()
 person_sensor.enable_debug_mode(True)
 
-i2c1 = busio.I2C(board.GP3, board.GP2, frequency=100000)
+i2c1 = busio.I2C(PIN_SCREEN_1, PIN_SCREEN_2, frequency=100000)
 matrix = Matrix8x8(i2c1, address=0x70)
 matrix.blink_rate = 0
 matrix.brightness = 0.5
@@ -1018,78 +935,95 @@ while True:
 
         # Remote control mode
         if _mode == BOT_MODE_REMOTE:
-            if _nc:
-                ncmd = read_nunchuck()
-                if ncmd:
-                    execute_cmd(ncmd)
-
+            remote()
         # Record program mode
-        if _mode == BOT_MODE_RECORD:
-            if _nc:
-                ncmd = read_nunchuck()
-                if ncmd:
-                    record(ncmd)
-                    execute_cmd(ncmd)
-
+        elif _mode == BOT_MODE_RECORD:
+            record()
         # Playback program mode
-        if _mode == BOT_MODE_PLAYBACK:
-            try:
-                if _fetch_next:
-                    _inst = next(_program_executer)
-                    _fetch_next = False
-
-                ts = timestamp_ms()
-                if ts >= _inst[0]:
-                    execute_cmd(_inst[1])
-                    _fetch_next = True
-                    _inst_count += 1
-                    # print(ts, _inst)
-
-            except StopIteration:
-                _program_executer = None
-                _active = False
-                pixels[0] = COLOR_OFF
-                matrix.blink_rate = 0
-                close_mode()
-                print("executed {} instructions".format(_inst_count))
-
+        elif _mode == BOT_MODE_PLAYBACK:
+            playback()
         # Person (face) in-place tracking
-        if _mode == BOT_MODE_TRACK_FACE:
-            # Every 250 ms
-            if supervisor.ticks_ms() % 250 == 0:
-                try:
-                    person_sensor.trigger_single_shot()
-                    faces = person_sensor.get_faces()
-                    found_face = process_faces(faces)
-                except BaseException as ex:
-                    pixels[0] = COLOR_ERROR
-                    print(ex)
-
-                sbf = steer_by_face(found_face)
-                print(sbf)
-                if sbf == STEER_LEFT:
-                    spin_ccw_180(spd=FACE_TURN_SPEED, duration=0.15)
-                    time.sleep(0.1)
-                elif sbf == STEER_RIGHT:
-                    spin_cw_180(spd=FACE_TURN_SPEED, duration=0.15)
-                    time.sleep(0.1)
-                # If the area of the box is not large enough and we are not steering, move forward
-                elif sbf == STEER_FWD:
-                    # Calculate the area of the face box using the box_left, box_right, box_top, and box_bottom
-                    face_area = (found_face.box_right - found_face.box_left) * (found_face.box_bottom - found_face.box_top)
-                    if face_area < 650:
-                        forward(FACE_SPEED, FACE_SPEED)
-                        time.sleep(0.1)
-                    else:
-                        stop()
-                elif sbf == STEER_STOP:
-                    stop()
-                    
-                    
-
+        elif _mode == BOT_MODE_TRACK_FACE:
+            track_face()
         # Follow flashlight
-        if _mode == BOT_MODE_LIGHT:
-            if supervisor.ticks_ms() % 100 == 0:
-                # Get steering direction based on LDR light levels
-                sbl = steer_by_light()
-                steering_wheel(sbl, 0.15)
+        elif _mode == BOT_MODE_LIGHT:
+            light()
+        elif _mode == BOT_MODE_WIFI:
+            wifi()
+
+def wifi():
+
+
+def wander():
+    return
+
+def light():
+    if supervisor.ticks_ms() % 100 == 0:
+        # Get steering direction based on LDR light levels
+        sbl = steer_by_light()
+        steering_wheel(sbl, 0.15)
+
+def record():
+    if _nc:
+        ncmd = read_nunchuck()
+        if ncmd:
+            record(ncmd)
+            execute_cmd(ncmd)
+
+def playback():
+    try:
+        if _fetch_next:
+            _inst = next(_program_executer)
+            _fetch_next = False
+
+        ts = timestamp_ms()
+        if ts >= _inst[0]:
+            execute_cmd(_inst[1])
+            _fetch_next = True
+            _inst_count += 1
+            # print(ts, _inst)
+
+    except StopIteration:
+        _program_executer = None
+        _active = False
+        pixels[0] = COLOR_OFF
+        matrix.blink_rate = 0
+        close_mode()
+        print("executed {} instructions".format(_inst_count))
+
+def remote():
+    if _nc:
+        ncmd = read_nunchuck()
+        if ncmd:
+            execute_cmd(ncmd)
+
+def track_face():
+    # Every 250 ms
+    if supervisor.ticks_ms() % 250 == 0:
+        try:
+            person_sensor.trigger_single_shot()
+            faces = person_sensor.get_faces()
+            found_face = process_faces(faces)
+        except BaseException as ex:
+            pixels[0] = COLOR_ERROR
+            print(ex)
+
+        sbf = steer_by_face(found_face)
+        print(sbf)
+        if sbf == STEER_LEFT:
+            spin_ccw_180(spd=FACE_TURN_SPEED, duration=0.15)
+            time.sleep(0.1)
+        elif sbf == STEER_RIGHT:
+            spin_cw_180(spd=FACE_TURN_SPEED, duration=0.15)
+            time.sleep(0.1)
+        # If the area of the box is not large enough and we are not steering, move forward
+        elif sbf == STEER_FWD:
+            # Calculate the area of the face box using the box_left, box_right, box_top, and box_bottom
+            face_area = (found_face.box_right - found_face.box_left) * (found_face.box_bottom - found_face.box_top)
+            if face_area < 650:
+                forward(FACE_SPEED, FACE_SPEED)
+                time.sleep(0.1)
+            else:
+                stop()
+        elif sbf == STEER_STOP:
+            stop()
