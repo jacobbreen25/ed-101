@@ -20,7 +20,10 @@ import adafruit_nunchuk
 from adafruit_debouncer import Debouncer
 
 from adafruit_esp32spi import adafruit_esp32spi
+import adafruit_esp32spi.adafruit_esp32spi_socket as esp32socket
 import adafruit_requests as requests
+from adafruit_minimqtt import MQTT
+import json
 
 import constants
 
@@ -36,8 +39,8 @@ def ticks_diff(ticks):
     return: returns the difference in ms
 
     """
-    diff = (supervisor.ticks_ms() - ticks) & _TICKS_MAX
-    diff = ((diff + _TICKS_HALFPERIOD) & _TICKS_MAX) - _TICKS_HALFPERIOD
+    diff = (supervisor.ticks_ms() - ticks) & constants._TICKS_MAX
+    diff = ((diff + constants._TICKS_HALFPERIOD) & constants._TICKS_MAX) - constants._TICKS_HALFPERIOD
     return diff
 
 
@@ -97,7 +100,7 @@ def play(tune, duration):
     return: None
     """
     for i in range(len(tune)):
-        simpleio.tone(PIN_PIEZO, tune[i], duration=duration[i])
+        simpleio.tone(constants.PIN_PIEZO, tune[i], duration=duration[i])
 
 
 def get_sonar_distance():
@@ -151,8 +154,8 @@ def get_ldr_lr():
     return: returns the light levels from the left and right LDRs
     
     """
-    ldr_l = get_ldr(PIN_LDR_LEFT)
-    ldr_r = get_ldr(PIN_LDR_RIGHT)
+    ldr_l = get_ldr(constants.PIN_LDR_LEFT)
+    ldr_r = get_ldr(constants.PIN_LDR_RIGHT)
     return ldr_l, ldr_r
 
 
@@ -247,7 +250,7 @@ def free():
     set_throttle(None, None)
 
 
-def spin_cw_180(spd=DEFAULT_SPEED, duration=0.0):
+def spin_cw_180(spd=constants.DEFAULT_SPEED, duration=0.0):
     """
     name: spin_cw_180
 
@@ -265,7 +268,7 @@ def spin_cw_180(spd=DEFAULT_SPEED, duration=0.0):
         set_throttle(None, None)
 
 
-def spin_ccw_180(spd=DEFAULT_SPEED, duration=0.0):
+def spin_ccw_180(spd=constants.DEFAULT_SPEED, duration=0.0):
     """
     name: spin_ccw_180
 
@@ -298,22 +301,22 @@ def execute_cmd(cmd):
         stop()
 
     elif cmd == 'FW':
-        forward(DEFAULT_SPEED, DEFAULT_SPEED)
+        forward(constants.DEFAULT_SPEED, constants.DEFAULT_SPEED)
 
     elif cmd == 'FL':
-        forward(DEFAULT_SPEED - TURN_SPEED, DEFAULT_SPEED)
+        forward(constants.DEFAULT_SPEED - constants.TURN_SPEED, constants.DEFAULT_SPEED)
 
     elif cmd == 'FR':
-        forward(DEFAULT_SPEED, DEFAULT_SPEED - TURN_SPEED)
+        forward(constants.DEFAULT_SPEED, constants.DEFAULT_SPEED - constants.TURN_SPEED)
 
     elif cmd == 'RV':
-        reverse(DEFAULT_SPEED, DEFAULT_SPEED)
+        reverse(constants.DEFAULT_SPEED, constants.DEFAULT_SPEED)
 
     elif cmd == 'RL':
-        reverse(DEFAULT_SPEED - TURN_SPEED, DEFAULT_SPEED)
+        reverse(constants.DEFAULT_SPEED - constants.TURN_SPEED, constants.DEFAULT_SPEED)
 
     elif cmd == 'RR':
-        reverse(DEFAULT_SPEED, DEFAULT_SPEED - TURN_SPEED)
+        reverse(constants.DEFAULT_SPEED, constants.DEFAULT_SPEED - constants.TURN_SPEED)
 
     elif cmd == 'SL':
         spin_ccw_180()
@@ -336,7 +339,7 @@ def escape(rev=0.5):
     """
     free()
 
-    reverse(DEFAULT_SPEED)
+    reverse(constants.DEFAULT_SPEED)
     time.sleep(rev)
     free()
 
@@ -391,16 +394,16 @@ def steer_by_face(face):
     """
     if face:
         target = face.box_left + ((face.box_right - face.box_left) / 2)
-        steer = STEER_FWD
-        if target > 127 + CENTER_ZONE:
-            steer = STEER_RIGHT
-        elif target < 127 - CENTER_ZONE:
-            steer = STEER_LEFT
+        steer = constants.STEER_FWD
+        if target > 127 + constants.CENTER_ZONE:
+            steer = constants.STEER_RIGHT
+        elif target < 127 - constants.CENTER_ZONE:
+            steer = constants.STEER_LEFT
         else:
-            steer = STEER_FWD
+            steer = constants.STEER_FWD
         return steer
     else:
-        return STEER_STOP
+        return constants.STEER_STOP
 
 
 def set_light_threshold():
@@ -440,18 +443,18 @@ def steer_by_light():
     max_lux = max(lux_l, lux_r)
     if max_lux >= _min_light_threshold:
         diff_lux = abs(lux_l - lux_r)
-        if diff_lux >= _steer_light_diff:
+        if diff_lux >= constants._steer_light_diff:
             if lux_l > lux_r:
                 # print("Left : {} > {}".format(lux_l, _min_light_threshold))
-                return STEER_LEFT
+                return constants.STEER_LEFT
             elif lux_r > lux_l:
                 # print("Right: {} > {}".format(lux_r, _min_light_threshold))
-                return STEER_RIGHT
+                return constants.STEER_RIGHT
         else:
-            return STEER_FWD
+            return constants.STEER_FWD
 
     # print("---")
-    return STEER_STOP
+    return constants.STEER_STOP
 
 
 def steering_wheel(steer_dir, steer_offset=0.2):
@@ -468,22 +471,22 @@ def steering_wheel(steer_dir, steer_offset=0.2):
     """
     global _steer_dir
 
-    if steer_dir == STEER_STOP and _steer_dir != STEER_STOP:
+    if steer_dir == constants.STEER_STOP and _steer_dir != constants.STEER_STOP:
         free()
-        _steer_dir = STEER_STOP
+        _steer_dir = constants.STEER_STOP
         return
 
     _steer_dir = steer_dir
-    if _steer_dir == STEER_FWD:
-        set_throttle(STEER_SPEED, STEER_SPEED)
+    if _steer_dir == constants.STEER_FWD:
+        set_throttle(constants.STEER_SPEED, constants.STEER_SPEED)
 
-    elif _steer_dir == STEER_LEFT:
-        lsp = STEER_SPEED - steer_offset
-        set_throttle(lsp, STEER_SPEED)
+    elif _steer_dir == constants.STEER_LEFT:
+        lsp = constants.STEER_SPEED - steer_offset
+        set_throttle(lsp, constants.STEER_SPEED)
 
-    elif _steer_dir == STEER_RIGHT:
-        rsp = STEER_SPEED - steer_offset
-        set_throttle(STEER_SPEED, rsp)
+    elif _steer_dir == constants.STEER_RIGHT:
+        rsp = constants.STEER_SPEED - steer_offset
+        set_throttle(constants.STEER_SPEED, rsp)
 
 
 def is_nunchuck():
@@ -628,7 +631,7 @@ def save_program():
             fp.flush()
             fp.close()
     except OSError:
-        pixels[0] = COLOR_ERROR
+        pixels[0] = constants.constants.COLOR_ERROR
 
 
 def load_program():
@@ -653,7 +656,7 @@ def load_program():
                 line = fp.readline().strip()
 
     except OSError:
-        pixels[0] = COLOR_ERROR
+        pixels[0] = constants.COLOR_ERROR
 
 
 def next_mode():
@@ -668,19 +671,18 @@ def next_mode():
     return: None
     """
     global _mode
-    global _mode_icons
     global _active
     global matrix
 
     _mode += 1
-    if _mode == BOT_MODE_END:
-        _mode = BOT_MODE_IDLE
+    if _mode == constants.BOT_MODE_END:
+        _mode = constants.BOT_MODE_IDLE
 
-    display_char(_mode_icons[_mode])
+    display_char(constants._mode_icons[_mode])
 
     _active = False
     matrix.blink_rate = 0
-    pixels[0] = COLOR_OFF
+    pixels[0] = constants.COLOR_OFF
     play([500], [0.05])
 
 
@@ -703,6 +705,30 @@ def program_fetch():
         pc += 1
 
 
+# Initialize MQTT client and ESP32 for WiFi mode
+wifi_spi = busio.SPI(constants.PIN_WIFI_SCK, constants.PIN_WIFI_MOSI, constants.PIN_WIFI_MISO)
+wifi_radio = adafruit_esp32spi.ESP_SPIcontrol(wifi_spi, constants.PIN_WIFI_CS, constants.PIN_WIFI_BUSY, constants.PIN_WIFI_RST)
+esp32socket.set_interface(wifi_radio)
+
+def mqtt_message(client, topic, message):
+    """
+    name: mqtt_message
+
+    params:
+        topic - topic of the message
+        msg - message payload
+
+    desc: callback function for MQTT messages
+
+    return: None
+    """
+    try:
+        cmd = json.loads(message)
+    except Exception:
+        cmd = {"raw": message}
+    # handle command JSON here: e.g., {"action":"run_program", "code":"..."} or simple drive commands
+    handle_incoming_command(cmd)
+
 def init_mode():
     """
     name: init_mode
@@ -720,26 +746,33 @@ def init_mode():
     global _fetch_next
     global _timestamp
     global _inst_count
+    global mqtt
+    global wifi_radio
 
-    if _mode == BOT_MODE_RECORD:
+    if _mode == constants.BOT_MODE_RECORD:
         _program = [(0, 'HL')]
         _timestamp = supervisor.ticks_ms()
         gc.collect()
 
-    elif _mode == BOT_MODE_PLAYBACK:
+    elif _mode == constants.BOT_MODE_PLAYBACK:
         load_program()
         _program_executer = program_fetch()
         _fetch_next = True
         _timestamp = supervisor.ticks_ms()
         _inst_count = 0
 
-    elif _mode == BOT_MODE_WANDER:
-        forward(DEFAULT_SPEED)
+    elif _mode == constants.BOT_MODE_WANDER:
+        forward(constants.DEFAULT_SPEED)
 
-    elif _mode == BOT_MODE_LIGHT:
+    elif _mode == constants.BOT_MODE_LIGHT:
         set_light_threshold()
-    elif _mode == BOT_MODE_WIFI:
-        break
+    elif _mode == constants.BOT_MODE_WIFI:
+        wifi_radio.connect_AP(constants.WIFI_SSID, constants.WIFI_PASSWORD)
+        # create MQTT client over esp32 socket
+        mqtt = MQTT.MQTT(broker=constants.SERVER_IP, client_id=constants.ROBOT_ID, socket=esp32socket)
+        mqtt.on_message = mqtt_message
+        mqtt.connect()
+        mqtt.subscribe("robots/{}/cmd".format(constants.ROBOT_ID))
 
 
 def close_mode():
@@ -758,18 +791,18 @@ def close_mode():
     global _program_executer
     global _fetch_next
 
-    if _mode == BOT_MODE_RECORD:
+    if _mode == constants.BOT_MODE_RECORD:
         save_program()
 
-    elif _mode == BOT_MODE_PLAYBACK:
+    elif _mode == constants.BOT_MODE_PLAYBACK:
         _program = []
         _program_executer = None
         _fetch_next = False
 
-    elif _mode == BOT_MODE_WANDER:
+    elif _mode == constants.BOT_MODE_WANDER:
         free()
 
-    elif _mode == BOT_MODE_LIGHT:
+    elif _mode == constants.BOT_MODE_LIGHT:
         free()
 
 
@@ -789,7 +822,6 @@ def record(cmd):
 
     entry = (timestamp_ms(), cmd)
     _program.append(entry)
-
 
 # Initialize buttons
 pin_btn1 = DigitalInOut(board.GP21)
@@ -812,17 +844,17 @@ pixels.fill(0)
 # calibrate_detect.pull = Pull.UP
 
 # Setup left DC motor
-pwm_ain1 = pwmio.PWMOut(PWM_AIN1, frequency=50)
-pwm_ain2 = pwmio.PWMOut(PWM_AIN2, frequency=50)
+pwm_ain1 = pwmio.PWMOut(constants.PWM_AIN1, frequency=50)
+pwm_ain2 = pwmio.PWMOut(constants.PWM_AIN2, frequency=50)
 motor1 = motor.DCMotor(pwm_ain1, pwm_ain2)
 
 # Setup right DC motor
-pwm_bin1 = pwmio.PWMOut(PWM_BIN1, frequency=50)
-pwm_bin2 = pwmio.PWMOut(PWM_BIN2, frequency=50)
+pwm_bin1 = pwmio.PWMOut(constants.PWM_BIN1, frequency=50)
+pwm_bin2 = pwmio.PWMOut(constants.PWM_BIN2, frequency=50)
 motor2 = motor.DCMotor(pwm_bin1, pwm_bin2)
 
 # Setup bumper switch
-bump_sw = DigitalInOut(PIN_BUMPER_SW)
+bump_sw = DigitalInOut(constants.PIN_BUMPER_SW)
 bump_sw.direction = Direction.INPUT
 bump_sw.pull = Pull.UP
 
@@ -830,13 +862,13 @@ bump_sw.pull = Pull.UP
 ping = adafruit_hcsr04.HCSR04(trigger_pin=board.GP4, echo_pin=board.GP5)
 
 # Setup I2C bus for person sensor and Nunchuck
-i2c0 = busio.I2C(PIN_NUM_CAM_1, PIN_NUM_CAM_2, frequency=100000)
+i2c0 = busio.I2C(constants.PIN_NUM_CAM_1, constants.PIN_NUM_CAM_2, frequency=100000)
 person_sensor = PersonSensor(i2c0, False)
 person_sensor.set_mode(MODE_STANDBY)
 person_sensor.erase_ids()
 person_sensor.enable_debug_mode(True)
 
-i2c1 = busio.I2C(PIN_SCREEN_1, PIN_SCREEN_2, frequency=100000)
+i2c1 = busio.I2C(constants.PIN_SCREEN_1, constants.PIN_SCREEN_2, frequency=100000)
 matrix = Matrix8x8(i2c1, address=0x70)
 matrix.blink_rate = 0
 matrix.brightness = 0.5
@@ -853,7 +885,7 @@ gc.collect()
 # print(gc.mem_free())
 
 time.sleep(1.0)
-display_char(_mode_icons[_mode])
+display_char(constants._mode_icons[_mode])
 _timestamp = supervisor.ticks_ms()
 _program_executer = None
 _fetch_next = True
@@ -876,11 +908,11 @@ while True:
                 next_mode()
 
     # Mode activation - bumper switch or nunchuck button C
-    if _mode != BOT_MODE_IDLE:
+    if _mode != constants.BOT_MODE_IDLE:
         # Bump switch start
         if not _active and not bump_sw.value:
             _active = True
-            pixels[0] = COLOR_ACTIVE
+            pixels[0] = constants.COLOR_ACTIVE
             matrix.blink_rate = 2
             while not bump_sw.value:
                 time.sleep(0.1)
@@ -893,7 +925,7 @@ while True:
             if btn2.fell:
                 if _active:
                     _active = False
-                    pixels[0] = COLOR_OFF
+                    pixels[0] = constants.COLOR_OFF
                     matrix.blink_rate = 0
                     close_mode()
 
@@ -905,23 +937,23 @@ while True:
 
                 if _active:
                     _active = False
-                    pixels[0] = COLOR_OFF
+                    pixels[0] = constants.COLOR_OFF
                     matrix.blink_rate = 0
                     close_mode()
                 else:
                     _active = True
-                    pixels[0] = COLOR_ACTIVE
+                    pixels[0] = constants.COLOR_ACTIVE
                     matrix.blink_rate = 2
                     init_mode()
 
     # When active execute the current mode
     if _active:
         # Some modes use the bumper and ping distance to escape badness
-        if _mode == BOT_MODE_WANDER or _mode == BOT_MODE_LIGHT:
+        if _mode == constants.BOT_MODE_WANDER or _mode == constants.BOT_MODE_LIGHT:
             # Bumper
             if not bump_sw.value:
                 escape()
-                forward(DEFAULT_SPEED)
+                forward(constants.DEFAULT_SPEED)
                 _last_command = 'FW'
 
             # Ping distance every 500 ms
@@ -930,100 +962,115 @@ while True:
                 dist = get_sonar_distance()
                 if dist < 18:
                     escape(0.3)
-                    forward(DEFAULT_SPEED)
+                    forward(constants.DEFAULT_SPEED)
                     _last_command = 'FW'
 
         # Remote control mode
-        if _mode == BOT_MODE_REMOTE:
+        if _mode == constants.BOT_MODE_REMOTE:
             remote()
         # Record program mode
-        elif _mode == BOT_MODE_RECORD:
+        elif _mode == constants.BOT_MODE_RECORD:
             record()
         # Playback program mode
-        elif _mode == BOT_MODE_PLAYBACK:
+        elif _mode == constants.BOT_MODE_PLAYBACK:
             playback()
         # Person (face) in-place tracking
-        elif _mode == BOT_MODE_TRACK_FACE:
+        elif _mode == constants.BOT_MODE_TRACK_FACE:
             track_face()
         # Follow flashlight
-        elif _mode == BOT_MODE_LIGHT:
+        elif _mode == constants.BOT_MODE_LIGHT:
             light()
-        elif _mode == BOT_MODE_WIFI:
+        elif _mode == constants.BOT_MODE_WIFI:
             wifi()
 
-def wifi():
-
-
-def wander():
-    return
-
-def light():
-    if supervisor.ticks_ms() % 100 == 0:
-        # Get steering direction based on LDR light levels
-        sbl = steer_by_light()
-        steering_wheel(sbl, 0.15)
-
-def record():
-    if _nc:
-        ncmd = read_nunchuck()
-        if ncmd:
-            record(ncmd)
-            execute_cmd(ncmd)
-
-def playback():
-    try:
-        if _fetch_next:
-            _inst = next(_program_executer)
-            _fetch_next = False
-
-        ts = timestamp_ms()
-        if ts >= _inst[0]:
-            execute_cmd(_inst[1])
-            _fetch_next = True
-            _inst_count += 1
-            # print(ts, _inst)
-
-    except StopIteration:
-        _program_executer = None
-        _active = False
-        pixels[0] = COLOR_OFF
-        matrix.blink_rate = 0
-        close_mode()
-        print("executed {} instructions".format(_inst_count))
-
-def remote():
-    if _nc:
-        ncmd = read_nunchuck()
-        if ncmd:
-            execute_cmd(ncmd)
-
-def track_face():
-    # Every 250 ms
-    if supervisor.ticks_ms() % 250 == 0:
+    def wifi():
+        global mqtt, _last_telemetry_ts
         try:
-            person_sensor.trigger_single_shot()
-            faces = person_sensor.get_faces()
-            found_face = process_faces(faces)
-        except BaseException as ex:
-            pixels[0] = COLOR_ERROR
-            print(ex)
+            mqtt.loop()
+        except Exception as e:
+            print("MQTT loop error:", e)
+        # publish telemetry periodically (e.g., once per second)
+        now = supervisor.ticks_ms()
+        if now - _last_telemetry_ts > 1000:
+            telemetry = {
+                "id": constants.ROBOT_ID,
+                #"battery": read_battery_percent(),   # implement or reuse your battery reading
+                "status": "idle" if not _active else "busy",
+                "motor_1": {"position": 0},          # fill with real data
+            }
+            mqtt.publish("robots/{}/telemetry".format(constants.ROBOT_ID), json.dumps(telemetry), retain=True)
+            _last_telemetry_ts = now
 
-        sbf = steer_by_face(found_face)
-        print(sbf)
-        if sbf == STEER_LEFT:
-            spin_ccw_180(spd=FACE_TURN_SPEED, duration=0.15)
-            time.sleep(0.1)
-        elif sbf == STEER_RIGHT:
-            spin_cw_180(spd=FACE_TURN_SPEED, duration=0.15)
-            time.sleep(0.1)
-        # If the area of the box is not large enough and we are not steering, move forward
-        elif sbf == STEER_FWD:
-            # Calculate the area of the face box using the box_left, box_right, box_top, and box_bottom
-            face_area = (found_face.box_right - found_face.box_left) * (found_face.box_bottom - found_face.box_top)
-            if face_area < 650:
-                forward(FACE_SPEED, FACE_SPEED)
+    def wander():
+        return
+
+    def light():
+        if supervisor.ticks_ms() % 100 == 0:
+            # Get steering direction based on LDR light levels
+            sbl = steer_by_light()
+            steering_wheel(sbl, 0.15)
+
+    def record():
+        if _nc:
+            ncmd = read_nunchuck()
+            if ncmd:
+                record(ncmd)
+                execute_cmd(ncmd)
+
+    def playback():
+        try:
+            if _fetch_next:
+                _inst = next(_program_executer)
+                _fetch_next = False
+
+            ts = timestamp_ms()
+            if ts >= _inst[0]:
+                execute_cmd(_inst[1])
+                _fetch_next = True
+                _inst_count += 1
+                # print(ts, _inst)
+
+        except StopIteration:
+            _program_executer = None
+            _active = False
+            pixels[0] = constants.COLOR_OFF
+            matrix.blink_rate = 0
+            close_mode()
+            print("executed {} instructions".format(_inst_count))
+
+    def remote():
+        if _nc:
+            ncmd = read_nunchuck()
+            if ncmd:
+                execute_cmd(ncmd)
+
+    def track_face():
+        # Every 250 ms
+        if supervisor.ticks_ms() % 250 == 0:
+            try:
+                person_sensor.trigger_single_shot()
+                faces = person_sensor.get_faces()
+                found_face = process_faces(faces)
+            except BaseException as ex:
+                pixels[0] = constants.COLOR_ERROR
+                print(ex)
+
+            sbf = steer_by_face(found_face)
+            print(sbf)
+            if sbf == constants.STEER_LEFT:
+                spin_ccw_180(spd=constants.FACE_TURN_SPEED, duration=0.15)
                 time.sleep(0.1)
-            else:
+            elif sbf == constants.STEER_RIGHT:
+                spin_cw_180(spd=constants.FACE_TURN_SPEED, duration=0.15)
+                time.sleep(0.1)
+            # If the area of the box is not large enough and we are not steering, move forward
+            elif sbf == constants.STEER_FWD:
+                # Calculate the area of the face box using the box_left, box_right, box_top, and box_bottom
+                face_area = (found_face.box_right - found_face.box_left) * (found_face.box_bottom - found_face.box_top)
+                if face_area < 650:
+                    forward(constants.FACE_SPEED, constants.FACE_SPEED)
+                    time.sleep(0.1)
+                else:
+                    stop()
+            elif sbf == constants.STEER_STOP:
                 stop()
-        elif sbf == STEER_STOP:
-            stop()

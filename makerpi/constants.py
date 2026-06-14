@@ -1,5 +1,7 @@
 from digitalio import DigitalInOut, Direction, Pull
 
+ROBOT_ID = "ROBOT_10"
+
 WIFI_SSID = ""
 WIFI_PASSWORD = ""
 SERVER_IP = ""
